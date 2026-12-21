@@ -8,6 +8,7 @@ class TicketReceiptModel extends TicketReceipt {
     required super.total,
     required super.totalPrize,
     required super.count,
+    required super.createdAt,
   });
 
   factory TicketReceiptModel.fromJson(Map<String, dynamic> json) {
@@ -18,6 +19,11 @@ class TicketReceiptModel extends TicketReceipt {
       total: (json['total'] as num).toInt(),
       totalPrize: (json['totalPrize'] as num).toInt(),
       count: (json['count'] as num).toInt(),
+      // El backend siempre lo manda en `TicketOutput`. El fallback evita
+      // romper la venta si una versión vieja del servidor lo omitiera.
+      createdAt: json['createdAt'] != null
+          ? DateTime.parse(json['createdAt'] as String)
+          : DateTime.now(),
     );
   }
 }

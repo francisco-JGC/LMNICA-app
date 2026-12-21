@@ -91,6 +91,21 @@ final ticketSubmittingProvider =
 /// dos taps back-to-back en el mismo micro-turno también quedan cubiertos.
 bool _submissionInFlight = false;
 
+/// Huella de la venta en curso. `_persistAndPrint` la libera SIEMPRE en su
+/// `finally`, así ninguna excepción puede dejarla colgada en el cache.
+///
+/// Antes solo se borraba en los caminos de salida "felices": si la
+/// impresión lanzaba, la entrada sobrevivía toda la sesión y la siguiente
+/// venta idéntica la absorbía la idempotencia del backend — se reimprimía
+/// el boleto viejo y la venta nueva se perdía.
+String? _inFlightFingerprint;
+
+/// Única excepción a lo anterior: cuando la llamada al backend falló no
+/// sabemos si el boleto llegó a crearse, así que la huella debe SOBREVIVIR
+/// para que el reintento reuse el mismo `clientRequestId` y el backend
+/// dedupe. La caducidad de `_kPendingRequestTtl` la limpia igual.
+bool _keepInFlightFingerprint = false;
+
 /// UUID v4 generator compartido — barato de instanciar pero reutilizamos
 /// para no crear un `Random` nuevo por venta.
 const _uuid = Uuid();
@@ -114,7 +129,26 @@ const _uuid = Uuid();
 /// Sin este cache, un intento fallido + retry generaba dos UUIDs distintos
 /// y por lo tanto dos tickets distintos en el backend — el efecto que el
 /// vendedor reportaba como "boleto duplicado".
-final Map<String, String> _pendingRequestIdByFingerprint = <String, String>{};
+class _PendingRequest {
+  const _PendingRequest(this.id, this.at);
+
+  final String id;
+
+  /// Cuándo se generó. La reutilización CADUCA: la huella existe para
+  /// cubrir un reintento inmediato del mismo intento de venta, no una
+  /// venta real hecha minutos después. Sin caducidad, una entrada que
+  /// quedó colgada seguía absorbiendo ventas legítimas por el resto de la
+  /// sesión.
+  final DateTime at;
+}
+
+/// Cuánto vale una huella. Un reintento manual tras un fallo de impresión
+/// ocurre en segundos; pasado este tiempo cualquier venta idéntica es una
+/// venta nueva y debe generar su propio boleto.
+const Duration _kPendingRequestTtl = Duration(seconds: 60);
+
+final Map<String, _PendingRequest> _pendingRequestIdByFingerprint =
+    <String, _PendingRequest>{};
 
 /// Huella determinística del carrito para dedupear reintentos del mismo
 /// contenido. Deliberadamente NO incluye `client` porque el vendedor
@@ -125,12 +159,19 @@ String _cartFingerprint({
   required String salePointId,
   required DateTime? drawAt,
   required List<_RequestLine> lines,
+  required String? client,
 }) {
   final sortedLines = lines
       .map((l) => '${l.label}|${l.amount}|${l.subGameId ?? ''}')
       .toList()
     ..sort();
-  return '$gameId|$salePointId|${drawAt?.toIso8601String() ?? ''}|${sortedLines.join(',')}';
+  // El CLIENTE forma parte de la huella. Sin él, dos personas distintas
+  // apostando lo mismo al mismo sorteo en la misma sucursal compartían
+  // `clientRequestId`: la segunda venta la absorbía la idempotencia del
+  // backend y se reimprimía el boleto de la primera. Una venta se perdía.
+  final normalizedClient = (client ?? '').trim().toLowerCase();
+  return '$gameId|$salePointId|${drawAt?.toIso8601String() ?? ''}'
+      '|$normalizedClient|${sortedLines.join(',')}';
 }
 
 class GameDetailPage extends ConsumerStatefulWidget {
@@ -780,7 +821,7 @@ class _MultiSorteoGameViewState
                     ))
                 .toList(),
             folio: receipt.folio,
-            date: DateTime.now(),
+            date: receipt.createdAt,
             drawAt: receipt.drawAt,
             seller: ref.read(currentUserProvider)?.name,
             client: cart.client,
@@ -815,7 +856,7 @@ class _MultiSorteoGameViewState
                     ))
                 .toList(),
             folio: receipt.folio,
-            date: DateTime.now(),
+            date: receipt.createdAt,
             drawAt: receipt.drawAt,
             seller: ref.read(currentUserProvider)?.name,
             client: cart.client,
@@ -853,7 +894,7 @@ class _MultiSorteoGameViewState
                     ))
                 .toList(),
             folio: receipt.folio,
-            date: DateTime.now(),
+            date: receipt.createdAt,
             drawAt: receipt.drawAt,
             seller: ref.read(currentUserProvider)?.name,
             client: cart.client,
@@ -889,7 +930,7 @@ class _MultiSorteoGameViewState
                     ))
                 .toList(),
             folio: receipt.folio,
-            date: DateTime.now(),
+            date: receipt.createdAt,
             drawAt: receipt.drawAt,
             seller: ref.read(currentUserProvider)?.name,
             client: cart.client,
@@ -1379,7 +1420,7 @@ Future<void> _printRegular(
               ))
           .toList(),
       folio: receipt.folio,
-      date: DateTime.now(),
+      date: receipt.createdAt,
       drawAt: receipt.drawAt,
       seller: ref.read(currentUserProvider)?.name,
       client: cart.client,
@@ -1430,7 +1471,7 @@ Future<void> _printCombo(
               ))
           .toList(),
       folio: receipt.folio,
-      date: DateTime.now(),
+      date: receipt.createdAt,
       drawAt: receipt.drawAt,
       seller: ref.read(currentUserProvider)?.name,
       client: cart.client,
@@ -1484,7 +1525,7 @@ Future<void> _printGana3(
               ))
           .toList(),
       folio: receipt.folio,
-      date: DateTime.now(),
+      date: receipt.createdAt,
       drawAt: receipt.drawAt,
       seller: ref.read(currentUserProvider)?.name,
       client: cart.client,
@@ -1532,7 +1573,7 @@ Future<void> _printDates(
               ))
           .toList(),
       folio: receipt.folio,
-      date: DateTime.now(),
+      date: receipt.createdAt,
       drawAt: receipt.drawAt,
       seller: ref.read(currentUserProvider)?.name,
       client: cart.client,
@@ -1596,6 +1637,12 @@ Future<void> _persistAndPrint(
   } finally {
     _submissionInFlight = false;
     submitting.setValue(false);
+    final fp = _inFlightFingerprint;
+    if (fp != null && !_keepInFlightFingerprint) {
+      _pendingRequestIdByFingerprint.remove(fp);
+    }
+    _inFlightFingerprint = null;
+    _keepInFlightFingerprint = false;
   }
 }
 
@@ -1749,10 +1796,23 @@ Future<void> _persistAndPrintInner(
     salePointId: salePoint.id,
     drawAt: resolvedDrawAt,
     lines: lines,
+    client: client,
   );
-  final clientRequestId =
-      _pendingRequestIdByFingerprint[fingerprint] ?? _uuid.v4();
-  _pendingRequestIdByFingerprint[fingerprint] = clientRequestId;
+  // Solo se reutiliza una huella VIGENTE. Una entrada vencida pertenece a
+  // un intento viejo y reusarla convertiría una venta nueva en una
+  // reimpresión del boleto anterior.
+  final cached = _pendingRequestIdByFingerprint[fingerprint];
+  final now = DateTime.now();
+  final isFresh =
+      cached != null && now.difference(cached.at) < _kPendingRequestTtl;
+  final clientRequestId = isFresh ? cached.id : _uuid.v4();
+  _pendingRequestIdByFingerprint[fingerprint] =
+      _PendingRequest(clientRequestId, isFresh ? cached.at : now);
+
+  // A partir de acá la limpieza la garantiza el `finally` de
+  // `_persistAndPrint`, pase lo que pase.
+  _inFlightFingerprint = fingerprint;
+  _keepInFlightFingerprint = false;
 
   final request = CreateTicketRequest(
     gameId: game.id,
@@ -1773,12 +1833,36 @@ Future<void> _persistAndPrintInner(
     },
     (r) => r,
   );
-  if (receipt == null) return;
+  if (receipt == null) {
+    // No sabemos si el boleto se creó (timeout, red caída): el reintento
+    // debe mandar el MISMO id para que el backend dedupe.
+    _keepInFlightFingerprint = true;
+    return;
+  }
 
   // Fresh sale — invalidate availability so the banner reflects the new
   // usage on next fetch. Family-level invalidation covers every (game,
   // sucursal, drawAt) combo cached, which is safest across pickers.
   ref.invalidate(saleLimitAvailabilityProvider);
+
+  // ¿El backend creó un boleto NUEVO o devolvió uno que ya existía por
+  // idempotencia? Son indistinguibles en la respuesta, salvo por la edad
+  // del boleto: uno recién creado tiene segundos de vida. Avisar es
+  // crítico — el vendedor debe saber que ese papel NO es una venta nueva
+  // antes de cobrarle de nuevo al cliente.
+  final ticketAge = DateTime.now().toUtc().difference(receipt.createdAt.toUtc());
+  final isPreexistingTicket = ticketAge > _kPendingRequestTtl;
+  if (isPreexistingTicket) {
+    messenger.showSnackBar(SnackBar(
+      backgroundColor: Colors.orange.shade800,
+      duration: const Duration(seconds: 8),
+      content: Text(
+        'ATENCIÓN: esta jugada ya estaba registrada (boleto '
+        '#${receipt.folio}). Se reimprimió el boleto original — NO es una '
+        'venta nueva y NO se debe cobrar de nuevo.',
+      ),
+    ));
+  }
 
   final payload = buildPayload(receipt);
 
