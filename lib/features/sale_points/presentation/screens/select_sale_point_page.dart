@@ -120,6 +120,14 @@ class _ErrorView extends ConsumerWidget {
                   .read(activeSalePointProvider.notifier)
                   .loadForCurrentUser(),
             ),
+            // Con sesión abierta pero sin poder cargar los puestos, el
+            // router encierra al vendedor en esta pantalla: sin esto, el
+            // diagnóstico también quedaría fuera de alcance acá.
+            TextButton.icon(
+              onPressed: () => context.push('/diagnostico'),
+              icon: const Icon(Icons.network_check, size: 18),
+              label: const Text('¿Problemas de conexión?'),
+            ),
           ],
         ),
       ),

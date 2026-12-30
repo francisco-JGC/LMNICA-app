@@ -28,6 +28,8 @@ import '../../features/tickets/presentation/screens/ticket_detail_page.dart';
 import '../../features/tickets/presentation/screens/tickets_history_page.dart';
 import 'app_shell.dart';
 
+/// Ruta del diagnóstico de conexión. Accesible sin sesión.
+const _diagnosticsRoute = '/diagnostico';
 const _selectPointRoute = '/seleccionar-puesto';
 
 class _AppRouterListenable extends ChangeNotifier {
@@ -81,6 +83,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       if (auth.isLoading) {
         return location == '/splash' ? null : '/splash';
       }
+      // El diagnóstico queda FUERA de todos los guards a propósito: se
+      // usa justo cuando no se puede entrar. Si viviera dentro de
+      // Configuración —detrás del login y de la selección de puesto— sería
+      // inalcanzable exactamente en los dos casos para los que existe.
+      // No expone ningún dato privado: solo prueba la conectividad.
+      if (location == _diagnosticsRoute) return null;
+
       if (auth.isUnauthenticated) {
         return location == '/login' ? null : '/login';
       }
@@ -212,16 +221,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ],
       ),
       GoRoute(
+        path: _diagnosticsRoute,
+        builder: (context, state) => const ConnectionDiagnosticsPage(),
+      ),
+      GoRoute(
         path: '/configuracion',
         builder: (context, state) => const SettingsPage(),
         routes: [
           GoRoute(
             path: 'impresora',
             builder: (context, state) => const PrinterSetupPage(),
-          ),
-          GoRoute(
-            path: 'diagnostico',
-            builder: (context, state) => const ConnectionDiagnosticsPage(),
           ),
         ],
       ),

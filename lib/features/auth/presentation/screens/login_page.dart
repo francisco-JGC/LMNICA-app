@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../state/auth_controller.dart';
@@ -145,6 +146,16 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           ),
                         ],
                       ),
+                    ),
+                    const SizedBox(height: 12),
+                    // Acceso al diagnóstico SIN sesión: es la única vía
+                    // cuando el login falla por red, que es justo cuando
+                    // hace falta saber si el problema es el teléfono, la
+                    // operadora o el servidor.
+                    TextButton.icon(
+                      onPressed: () => context.push('/diagnostico'),
+                      icon: const Icon(Icons.network_check, size: 18),
+                      label: const Text('¿Problemas de conexión?'),
                     ),
                     const SizedBox(height: 24),
                     Text(

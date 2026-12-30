@@ -52,7 +52,7 @@ class SettingsPage extends ConsumerWidget {
                 subtitle: const Text(
                     'Probar la conexión y ver los últimos fallos'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push('/configuracion/diagnostico'),
+                onTap: () => context.push('/diagnostico'),
               ),
             ],
           ),
