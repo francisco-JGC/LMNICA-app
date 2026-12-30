@@ -44,6 +44,16 @@ class SettingsPage extends ConsumerWidget {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push('/configuracion/impresora'),
               ),
+              const Divider(),
+              const _SectionHeader(title: 'Soporte'),
+              ListTile(
+                leading: const Icon(Icons.network_check),
+                title: const Text('Diagnóstico de conexión'),
+                subtitle: const Text(
+                    'Probar la conexión y ver los últimos fallos'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/configuracion/diagnostico'),
+              ),
             ],
           ),
         ),

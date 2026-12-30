@@ -41,3 +41,20 @@ const kAuthRefreshTimeout = kNetworkConnectTimeout;
 const kAuthRefreshRetryDelays = <Duration>[
   Duration(milliseconds: 800),
 ];
+
+/// Espera entre reintentos automáticos de requests transitorios.
+///
+/// Escalonada a propósito: el primer reintento casi inmediato cubre el
+/// parpadeo de datos móviles; los siguientes dan tiempo a que la antena
+/// reenganche. El largo de la lista define cuántos reintentos hay.
+///
+/// Suma 3,5s en el peor caso — por debajo del umbral en que el vendedor
+/// abandona y vuelve a tocar el botón.
+const kNetworkRetryDelays = <Duration>[
+  Duration(milliseconds: 500),
+  Duration(milliseconds: 1000),
+  Duration(milliseconds: 2000),
+];
+
+/// Marca en `RequestOptions.extra` con el número de reintento en curso.
+const kRetryAttemptKey = '_retryAttempt';

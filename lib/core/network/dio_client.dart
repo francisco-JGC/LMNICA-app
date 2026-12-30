@@ -4,6 +4,7 @@ import 'package:logger/logger.dart';
 
 import 'auth_interceptor.dart';
 import 'network_constants.dart';
+import 'retry_interceptor.dart';
 import 'token_store.dart';
 
 class DioClient {
@@ -31,6 +32,11 @@ class DioClient {
         onSessionExpired: onSessionExpired,
       ),
     );
+
+    // Después del de auth: si un 401 dispara refresh y el reintento del
+    // request falla por red, este lo vuelve a intentar con el token ya
+    // renovado. Al revés reintentaría con el token viejo.
+    _dio.interceptors.add(RetryInterceptor(dio: _dio));
 
     _dio.interceptors.add(
       InterceptorsWrapper(
